@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.3
+
+Maintenance release with no change in behaviour. Requirements are unchanged: Termix 26.11.2 or newer (plugin API 2).
+
+### Changed
+
+- Dependency updates: lucide-react 1.88.0 (icons in the panel), and for development and build plugin SDK 2.12.0, vitest 5.1.2, prettier 3.10.2, lint-staged 17.7.0, commitlint 21.3.0, @types/node 26.6.11 and @types/react 19.3.3
+
+### Security
+
+- Build tools: minimatch 11.0.13 under the SDK's glob (GHSA-3924-r96c-gp9w). The plugin SDK 2.12.0 no longer pulls in tar. Neither package is part of the installed plugin
+
 ## 2.0.2
 
 Maintenance release with no change in behaviour. Requirements are unchanged: Termix 26.11.2 or newer (plugin API 2).
