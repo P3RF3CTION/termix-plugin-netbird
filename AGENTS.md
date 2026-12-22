@@ -97,23 +97,32 @@ aren't obvious from the code, and anything that has bitten you before.
   - 1.0 had no `hosts:write` and relied on the host editor. 1.1 adds it for the bulk import, which
     runs as the acting user, re-reads peers from NetBird (only peers that user's sign-in sees) and
     validates `credentialId` against `ctx.credentials.list`. Duplicates are matched by IP and port.
+  - In `user-or-service`, every route that starts from the peer list (peers, details, import, host
+    check) falls back to the service token when NetBird rejects the own sign-in for that list. A 403
+    or 404 for a single peer never falls back: the user may not see that peer.
+  - Token renewals of one user share one request (IdPs rotate refresh tokens), and only an OAuth
+    error that ends the session drops the refresh token, not an IdP that is down.
   - No `hosts:status-provide`: that capability makes the plugin the single source of every host's
     status dot and would push out the Host Status plugin. Peer state is shown in the panel instead.
   - No database: everything is read live from NetBird; kv holds only sign-in state.
   - New hosts use the NetBird IP, not the DNS label: the label only resolves where NetBird DNS is
     on, and servers often run with `--disable-dns`.
   - A 403 on `/policies` (NetBird user roles) degrades to "not checked" instead of failing the list.
+  - Policy rules: a side is its groups or one peer (`sourceResource`/`destinationResource`),
+    `netbird-ssh` is TCP 22 without ports, a drop rule beats every accept rule. Peers on both sides of
+    a bidirectional rule count with the direction whose posture checks do better.
   - Posture checks apply to the source side of a rule: the Termix peer for a forward rule, the
     target peer for a reverse (bidirectional) one. A policy whose checks fail does not count; if
     every allowing policy fails, the peer is "blocked" with posture "fail". An OS family missing
     from an OS check fails, as in NetBird. What the API cannot show (network range, processes,
-    unreadable checks) is "unknown", never pass or fail.
+    unreadable checks, check types this plugin does not know) is "unknown", never pass or fail.
   - Host check: only the user's own hosts (`listOwned`) that belong to NetBird (peer id in the
     notes the import writes, tag `netbird` on a 100.64.0.0/10 IP, or a peer's NetBird IP). The POST
     recomputes the findings and runs only actions the server found; every change is audited
     (`netbird_host_ip_updated`, `netbird_host_removed`). A missing peer is only offered for removal
-    when the credential sees every peer (`/users/current` role not `user`): a NetBird user sees just
-    their own peers. An IP update that would duplicate another host's ip:port is skipped.
+    when the credential sees every peer (`/users/current` role in `FULL_VIEW_ROLES`): `user` and
+    `billing_admin` see just their own peers, and a new role is unsafe until checked in NetBird. An IP
+    update that would duplicate another host's ip:port is skipped.
     Permission `peers.reconcile`; removal also needs core `hosts.delete`.
   - Plugin API 2 (since 2.0.0, Termix 26.11.2): the backend runs in its own process (tests use
     `createMockCtx({ sandbox: true })`), the panel in a sandboxed frame (`tests/frontend/frame.test.tsx`
@@ -152,5 +161,7 @@ aren't obvious from the code, and anything that has bitten you before.
   `X.Y.Z-beta.N`), not by "newest release"; `concurrency: release` keeps runs from overlapping.
   Leave the `release` job (the `uses:` of Termix-SSH) as the template has it: the community
   registry checks provenance against it.
+- Translations go in `locales/translated/<xx_XX>.json` (German: `de_DE.json`). Termix loads no other
+  file name; a `locales/de.json` is silently ignored.
 - Not yet: NetBird SSH as an auth type (would need `auth:provide`), network resources/routes,
   writing to NetBird.

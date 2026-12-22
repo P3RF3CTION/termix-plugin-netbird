@@ -63,6 +63,8 @@ export interface NetbirdPolicyRule {
   port_ranges?: NetbirdPortRange[] | null;
   sources?: NetbirdGroupRef[] | null;
   destinations?: NetbirdGroupRef[] | null;
+  /** A single peer in place of the groups of that side. */
+  sourceResource?: { id: string; type: string } | null;
   destinationResource?: { id: string; type: string } | null;
 }
 
@@ -94,6 +96,11 @@ export interface Reachability {
   /** Posture checks apply to at least one allowing policy. */
   postureChecks: boolean;
   posture: PostureSummary;
+  /**
+   * A policy allows the port, but a drop rule wins: the state is blocked and
+   * `policies` names the policies with the drop rules.
+   */
+  dropped?: true;
 }
 
 /**
@@ -121,20 +128,27 @@ export function findPeer(
   );
 }
 
+/** The rule's single ports. NetBird opens TCP 22 for "netbird-ssh" without ports. */
+function rulePorts(rule: NetbirdPolicyRule): string[] {
+  const ports = (rule.ports ?? []).map(String);
+  const portless = ports.length === 0 && (rule.port_ranges ?? []).length === 0;
+  return portless && rule.protocol?.toLowerCase() === "netbird-ssh"
+    ? ["22"]
+    : ports;
+}
+
 /** True when the rule's ports cover `port` (no ports and no ranges = all). */
 export function rulePortMatches(
   rule: NetbirdPolicyRule,
   port: number,
 ): boolean {
   const protocol = (rule.protocol ?? "all").toLowerCase();
-  if (protocol !== "tcp" && protocol !== "all") return false;
-  const ports = rule.ports ?? [];
+  if (!["tcp", "all", "netbird-ssh"].includes(protocol)) return false;
+  const ports = rulePorts(rule);
   const ranges = rule.port_ranges ?? [];
   if (ports.length === 0 && ranges.length === 0) return true;
   for (const p of ports) {
-    const [a, b] = String(p)
-      .split("-")
-      .map((v) => Number.parseInt(v, 10));
+    const [a, b] = p.split("-").map((v) => Number.parseInt(v, 10));
     if (b === undefined || Number.isNaN(b)) {
       if (a === port) return true;
     } else if (port >= a && port <= b) {
@@ -153,50 +167,44 @@ function intersects(a: Set<string>, b: Set<string>): boolean {
   return false;
 }
 
+/** Is `peer` on this side of a rule: named directly, else through a group? */
+function onSide(
+  groups: NetbirdGroupRef[] | null | undefined,
+  resource: { id: string; type: string } | null | undefined,
+  peer: NetbirdPeer,
+): boolean {
+  if (resource?.type === "peer" && resource.id) return resource.id === peer.id;
+  return intersects(groupIds(groups), groupIds(peer.groups));
+}
+
+type Direction = "forward" | "reverse";
+
 /**
  * forward when `from` is on the rule's source side and `to` on its
  * destination side; reverse when a bidirectional rule connects them the other
  * way round (the destination side may open connections to the source side
- * on the same ports); null when the rule's groups do not connect them.
+ * on the same ports). Both when the peers are on both sides; empty when the
+ * rule does not connect them.
  */
-function groupDirection(
+function ruleDirections(
   rule: NetbirdPolicyRule,
   from: NetbirdPeer,
   to: NetbirdPeer,
-): "forward" | "reverse" | null {
-  const fromGroups = groupIds(from.groups);
-  const toGroups = groupIds(to.groups);
-  const sources = groupIds(rule.sources);
-  const destinations = groupIds(rule.destinations);
-  const resource = rule.destinationResource;
-  if (
-    intersects(sources, fromGroups) &&
-    (intersects(destinations, toGroups) ||
-      (resource?.type === "peer" && resource.id === to.id))
-  ) {
-    return "forward";
+): Direction[] {
+  const source = (p: NetbirdPeer) =>
+    onSide(rule.sources, rule.sourceResource, p);
+  const destination = (p: NetbirdPeer) =>
+    onSide(rule.destinations, rule.destinationResource, p);
+  const directions: Direction[] = [];
+  if (source(from) && destination(to)) directions.push("forward");
+  if (rule.bidirectional === true && source(to) && destination(from)) {
+    directions.push("reverse");
   }
-  if (
-    rule.bidirectional === true &&
-    intersects(sources, toGroups) &&
-    intersects(destinations, fromGroups)
-  ) {
-    return "reverse";
-  }
-  return null;
+  return directions;
 }
 
-/** The direction in which this rule lets `from` open TCP `port` on `to`. */
-function ruleDirection(
-  rule: NetbirdPolicyRule,
-  from: NetbirdPeer,
-  to: NetbirdPeer,
-  port: number,
-): "forward" | "reverse" | null {
-  if (rule.enabled === false) return null;
-  if ((rule.action ?? "accept").toLowerCase() !== "accept") return null;
-  if (!rulePortMatches(rule, port)) return null;
-  return groupDirection(rule, from, to);
+function actionOf(rule: NetbirdPolicyRule): string {
+  return (rule.action ?? "accept").toLowerCase();
 }
 
 /** Does this rule let `from` open TCP `port` on `to`? Ignores posture checks. */
@@ -206,7 +214,12 @@ export function ruleAllows(
   to: NetbirdPeer,
   port: number,
 ): boolean {
-  return ruleDirection(rule, from, to, port) !== null;
+  return (
+    rule.enabled !== false &&
+    actionOf(rule) === "accept" &&
+    rulePortMatches(rule, port) &&
+    ruleDirections(rule, from, to).length > 0
+  );
 }
 
 /**
@@ -215,7 +228,7 @@ export function ruleAllows(
  */
 function postureFor(
   policy: NetbirdPolicy,
-  direction: "forward" | "reverse",
+  direction: Direction,
   from: NetbirdPeer,
   to: NetbirdPeer,
   checks: PostureChecks,
@@ -225,6 +238,38 @@ function postureFor(
     policy.source_posture_checks,
     direction === "forward" ? from : to,
   );
+}
+
+const POSTURE_RANK = { pass: 0, none: 0, unknown: 1, fail: 2 } as const;
+
+function summaryOf(posture: PostureResult | null): PostureSummary {
+  return posture ? posture.state : "none";
+}
+
+/**
+ * How the rule connects the peers, or null. When it does so both ways, the
+ * direction with the better posture result counts: NetBird checks only the
+ * source side of each.
+ */
+function connect(
+  policy: NetbirdPolicy,
+  rule: NetbirdPolicyRule,
+  from: NetbirdPeer,
+  to: NetbirdPeer,
+  checks: PostureChecks,
+): { direction: Direction; posture: PostureResult | null } | null {
+  let best: { direction: Direction; posture: PostureResult | null } | null =
+    null;
+  for (const direction of ruleDirections(rule, from, to)) {
+    const posture = postureFor(policy, direction, from, to, checks);
+    if (
+      !best ||
+      POSTURE_RANK[summaryOf(posture)] < POSTURE_RANK[summaryOf(best.posture)]
+    ) {
+      best = { direction, posture };
+    }
+  }
+  return best;
 }
 
 /**
@@ -242,29 +287,28 @@ export function evaluate(
   if (!termixPeer) return { state: "unknown", ...none, policies: [] };
   if (termixPeer.id === to.id) return { state: "self", ...none, policies: [] };
 
-  // One entry per allowing policy, with the best posture result among its
-  // allowing rules (a forward rule may pass where a reverse one fails).
-  const rank = { pass: 0, none: 0, unknown: 1, fail: 2 } as const;
-  const allowing: Array<{ policy: NetbirdPolicy; posture: PostureSummary }> =
-    [];
-  for (const policy of policies) {
-    if (policy.enabled === false) continue;
-    let best: PostureSummary | null = null;
-    for (const rule of policy.rules ?? []) {
-      const direction = ruleDirection(rule, termixPeer, to, port);
-      if (!direction) continue;
-      const result = postureFor(
-        policy,
-        direction,
-        termixPeer,
-        to,
-        postureChecks,
-      );
-      const state: PostureSummary = result ? result.state : "none";
-      if (best === null || rank[state] < rank[best]) best = state;
+  // Policies with a rule of this action for the port, each with the best
+  // posture result among those rules.
+  const applying = (action: string) => {
+    const found: Array<{ policy: NetbirdPolicy; posture: PostureSummary }> = [];
+    for (const policy of policies) {
+      if (policy.enabled === false) continue;
+      let best: PostureSummary | null = null;
+      for (const rule of policy.rules ?? []) {
+        if (rule.enabled === false || actionOf(rule) !== action) continue;
+        if (!rulePortMatches(rule, port)) continue;
+        const link = connect(policy, rule, termixPeer, to, postureChecks);
+        if (!link) continue;
+        const state = summaryOf(link.posture);
+        if (best === null || POSTURE_RANK[state] < POSTURE_RANK[best]) {
+          best = state;
+        }
+      }
+      if (best !== null) found.push({ policy, posture: best });
     }
-    if (best !== null) allowing.push({ policy, posture: best });
-  }
+    return found;
+  };
+  const allowing = applying("accept");
 
   const hasChecks = allowing.some(
     (a) => (a.policy.source_posture_checks ?? []).length > 0,
@@ -287,6 +331,26 @@ export function evaluate(
       policies: allowing.map((a) => a.policy.name),
       postureChecks: true,
       posture: "fail",
+    };
+  }
+  // NetBird applies drop rules before accept rules.
+  const dropping = applying("drop").filter((d) => d.posture !== "fail");
+  const dropped = dropping.filter((d) => d.posture !== "unknown");
+  if (dropped.length > 0) {
+    return {
+      state: "blocked",
+      policies: dropped.map((d) => d.policy.name),
+      postureChecks: false,
+      posture: "none",
+      dropped: true,
+    };
+  }
+  if (dropping.length > 0) {
+    return {
+      state: "allowed",
+      policies: effective.map((a) => a.policy.name),
+      postureChecks: true,
+      posture: "unknown",
     };
   }
   return {
@@ -325,6 +389,10 @@ export interface PortCheck {
   allowedBy: RuleMatch[];
   /** Rules allow the port, but every one fails its posture checks. */
   postureBlocked: boolean;
+  /** Drop rules that cover the port, unless their posture checks fail. */
+  droppedBy?: RuleMatch[];
+  /** Rules allow the port, but a drop rule wins. */
+  dropped?: true;
 }
 
 export interface Explanation {
@@ -336,7 +404,7 @@ export interface Explanation {
 }
 
 function portsLabel(rule: NetbirdPolicyRule): string {
-  const ports = (rule.ports ?? []).map(String);
+  const ports = rulePorts(rule);
   const ranges = (rule.port_ranges ?? []).map((r) => `${r.start}-${r.end}`);
   const all = [...ports, ...ranges];
   return all.length > 0 ? all.join(", ") : "all";
@@ -370,9 +438,8 @@ export function explain(
   const matches: Array<{ rule: NetbirdPolicyRule; match: RuleMatch }> = [];
   for (const policy of policies) {
     for (const rule of policy.rules ?? []) {
-      if ((rule.action ?? "accept").toLowerCase() !== "accept") continue;
-      const direction = groupDirection(rule, from, to);
-      if (!direction) continue;
+      const link = connect(policy, rule, from, to, postureChecks);
+      if (!link) continue;
       matches.push({
         rule,
         match: {
@@ -381,26 +448,41 @@ export function explain(
           protocol: (rule.protocol ?? "all").toLowerCase(),
           ports: portsLabel(rule),
           bidirectional: rule.bidirectional === true,
-          direction,
+          direction: link.direction,
           postureChecks: (policy.source_posture_checks ?? []).length > 0,
-          posture: postureFor(policy, direction, from, to, postureChecks),
+          posture: link.posture,
           disabled: policy.enabled === false || rule.enabled === false,
         },
       });
     }
   }
 
-  const active = matches.filter((m) => !m.match.disabled);
+  const accepts = matches.filter((m) => actionOf(m.rule) === "accept");
+  const active = accepts.filter((m) => !m.match.disabled);
+  const drops = matches.filter(
+    (m) =>
+      actionOf(m.rule) === "drop" &&
+      !m.match.disabled &&
+      m.match.posture?.state !== "fail",
+  );
   const portChecks: PortCheck[] = unique.map((port) => {
     const allowedBy = active
       .filter((m) => rulePortMatches(m.rule, port))
       .map((m) => m.match);
     const passing = allowedBy.filter((m) => m.posture?.state !== "fail");
+    const droppedBy = drops
+      .filter((m) => rulePortMatches(m.rule, port))
+      .map((m) => m.match);
+    const dropped =
+      passing.length > 0 &&
+      droppedBy.some((m) => m.posture?.state !== "unknown");
     return {
       port,
-      state: passing.length > 0 ? "allowed" : "blocked",
+      state: passing.length > 0 && !dropped ? "allowed" : "blocked",
       allowedBy,
       postureBlocked: allowedBy.length > 0 && passing.length === 0,
+      ...(droppedBy.length > 0 ? { droppedBy } : {}),
+      ...(dropped ? { dropped } : {}),
     };
   });
   const otherPorts = active
@@ -409,6 +491,6 @@ export function explain(
   return {
     ports: portChecks,
     otherPorts,
-    disabled: matches.filter((m) => m.match.disabled).map((m) => m.match),
+    disabled: accepts.filter((m) => m.match.disabled).map((m) => m.match),
   };
 }

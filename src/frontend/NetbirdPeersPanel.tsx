@@ -179,11 +179,17 @@ export function NetbirdPeersPanel({
       return (
         <span
           className="flex items-center gap-1 text-[10px] text-red-600 dark:text-red-400"
-          title={t("reach.blockedHint", { port: peer.sshPort })}
+          title={
+            r.dropped
+              ? t("reach.droppedHint", { policies: r.policies.join(", ") })
+              : t("reach.blockedHint", { port: peer.sshPort })
+          }
           data-testid={`reach-${peer.id}`}
         >
           <CircleX className="size-3" />
-          {t("reach.blocked", { port: peer.sshPort })}
+          {t(r.dropped ? "reach.dropped" : "reach.blocked", {
+            port: peer.sshPort,
+          })}
         </span>
       );
     }
@@ -250,7 +256,7 @@ export function NetbirdPeersPanel({
 
   return (
     <div className="flex h-full flex-col gap-2 p-2">
-      <AuthBar api={api} onChange={() => void load()} />
+      <AuthBar api={api} onChange={() => void load()} refresh={data} />
       <div className="flex items-center gap-1.5">
         <Input
           value={query}

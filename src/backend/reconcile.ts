@@ -58,12 +58,20 @@ export interface ReconcileOptions {
 
 const DAY_MS = 86_400_000;
 
-/** The peer id the import wrote into the notes: "NetBird peer <name> (<id>)". */
+/**
+ * The peer id the import wrote into the notes: "NetBird peer <name> (<id>)".
+ * The name and text the user added can hold parentheses too, so a peer that
+ * `isPeer` knows wins over the last pair.
+ */
 export function peerIdFromNotes(
   notes: string | null | undefined,
+  isPeer: (id: string) => boolean = () => false,
 ): string | null {
-  const match = /NetBird peer .*\(([A-Za-z0-9_-]{1,64})\)/.exec(notes ?? "");
-  return match ? match[1] : null;
+  const line = /NetBird peer .*/.exec(notes ?? "")?.[0] ?? "";
+  const ids = [...line.matchAll(/\(([A-Za-z0-9_-]{1,64})\)/g)]
+    .map((m) => m[1])
+    .reverse();
+  return ids.find(isPeer) ?? ids[0] ?? null;
 }
 
 /** NetBird hands out addresses from 100.64.0.0/10 (CGNAT). */
@@ -107,7 +115,7 @@ export function reconcile(
   const findings: HostFinding[] = [];
 
   for (const host of hosts) {
-    const ref = peerIdFromNotes(host.notes);
+    const ref = peerIdFromNotes(host.notes, (id) => byId.has(id));
     const tagged = hasTag(host.tags, "netbird");
     const peer = ref ? byId.get(ref) : byIp.get(host.ip.trim());
     const base = {

@@ -192,7 +192,9 @@ export function PeerDetails({ api, peerId }: Props) {
               {p.state === "blocked" && !p.postureBlocked && (
                 <span className="flex items-center gap-1 text-red-600 dark:text-red-400">
                   <CircleX className="size-3" />
-                  {t("detail.portBlocked", { port: p.port })}
+                  {t(p.dropped ? "detail.portDropped" : "detail.portBlocked", {
+                    port: p.port,
+                  })}
                 </span>
               )}
               {(p.state === "unknown" || p.state === "self") && (
@@ -200,6 +202,16 @@ export function PeerDetails({ api, peerId }: Props) {
                   <CircleHelp className="size-3" />
                   {t("detail.portUnknown", { port: p.port })}
                 </span>
+              )}
+              {p.droppedBy && p.droppedBy.length > 0 && (
+                <>
+                  <span className="text-muted-foreground">
+                    {t("detail.dropRules")}
+                  </span>
+                  <ul className="ml-4 list-disc">
+                    {p.droppedBy.map(ruleLine)}
+                  </ul>
+                </>
               )}
             </div>
           ))}

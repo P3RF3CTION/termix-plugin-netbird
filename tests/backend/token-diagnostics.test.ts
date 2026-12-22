@@ -57,7 +57,11 @@ async function start() {
     manifest,
     capabilities: manifest.capabilities,
     router: () => (router = express.Router()),
-    permissions: ["netbird.peers.view"],
+    permissions: [
+      "netbird.peers.view",
+      "netbird.peers.import",
+      "netbird.peers.reconcile",
+    ],
     fetch: async (url, init) => {
       const auth = String(
         (init?.headers as Record<string, string> | undefined)?.Authorization ??
@@ -74,11 +78,18 @@ async function start() {
           : json(allPeers.slice(0, b.peers));
       }
       if (url.endsWith("/api/policies")) return json([], 403);
+      const one = allPeers.find((p) => url.endsWith(`/api/peers/${p.id}`));
+      if (one) {
+        return allPeers.indexOf(one) < b.peers
+          ? json({ ...one, accessible_peers_count: 1 })
+          : json({ message: "forbidden" }, 403);
+      }
       return json({}, 404);
     },
   });
   await activate(mock.ctx);
   const app = express();
+  app.use(express.json());
   app.use((_req, _res, next) => {
     mock.setActor("user-1");
     next();
@@ -144,6 +155,43 @@ describe("personal access token diagnostics", () => {
       approvalRequired: true,
       sshEnabled: false,
     });
+  });
+
+  it("falls back for details, import and the host check as well", async () => {
+    tokens = { nbp_service: { peers: 2, role: "admin", name: "svc" } };
+    await start();
+    await mock.ctx.settings.set("authMode", "user-or-service");
+    await mock.ctx.settings.set("apiToken", "nbp_service");
+    await mock.ctx.settings.setUser("user-1", "userApiToken", "nbp_revoked");
+
+    const detail = await get("/peers/p-a");
+    expect(detail.status).toBe(200);
+    expect(detail.body.name).toBe("alpha");
+
+    const response = await fetch(`http://127.0.0.1:${port}/hosts/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ peerIds: ["p-a"] }),
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()).created).toHaveLength(1);
+
+    const check = await get("/hosts/reconcile");
+    expect(check.status).toBe(200);
+    expect(check.body.complete).toBe(true);
+  });
+
+  it("does not show a peer the own sign-in may not see through the fallback", async () => {
+    tokens = {
+      nbp_own: { peers: 1, role: "user", name: "Max" },
+      nbp_service: { peers: 2, role: "admin", name: "svc" },
+    };
+    await start();
+    await mock.ctx.settings.set("authMode", "user-or-service");
+    await mock.ctx.settings.set("apiToken", "nbp_service");
+    await mock.ctx.settings.setUser("user-1", "userApiToken", "nbp_own");
+    expect((await get("/peers/p-a")).status).toBe(200);
+    expect((await get("/peers/p-b")).status).toBe(403);
   });
 
   it("does not fall back in the 'user' mode", async () => {

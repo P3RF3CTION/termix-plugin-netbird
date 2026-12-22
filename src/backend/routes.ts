@@ -7,6 +7,7 @@ import {
   resolveCredential,
   type AuthStatus,
   type CredentialSource,
+  type NetbirdCredential,
 } from "./auth.js";
 import {
   isPeerId,
@@ -45,6 +46,16 @@ import {
 } from "./reachability.js";
 
 export const CALLBACK_PATH = "/auth/callback";
+
+/** NetBird roles that may read every peer of the account. */
+const FULL_VIEW_ROLES = new Set([
+  "owner",
+  "admin",
+  "auditor",
+  "network_admin",
+  "agent_network_admin",
+  "usage_viewer",
+]);
 
 export interface PeerView {
   id: string;
@@ -196,6 +207,44 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
       return new Set(hosts.map((h) => `${h.ip}:${h.port}`));
     } catch {
       return new Set();
+    }
+  }
+
+  /**
+   * The service token when NetBird rejected the user's own sign-in and the
+   * mode is "user-or-service", else null. Only for a failed peer list: a 403
+   * or 404 for one peer means the user may not see that peer.
+   */
+  async function serviceFallback(
+    credential: NetbirdCredential,
+    err: unknown,
+  ): Promise<NetbirdCredential | null> {
+    const rejected =
+      err instanceof NetbirdApiError &&
+      (err.status === 401 || err.status === 403) &&
+      credential.source !== "service";
+    const service = rejected
+      ? await resolveCredential(ctx, actor(), true)
+      : null;
+    if (service) {
+      ctx.log.warn(
+        `NetBird rejected the ${credential.source} sign-in (${(err as NetbirdApiError).status}), using the service token`,
+      );
+    }
+    return service;
+  }
+
+  /** Reads the peer list with the credential, else with the fallback. */
+  async function withFallback<T>(
+    credential: NetbirdCredential,
+    read: (credential: NetbirdCredential) => Promise<T>,
+  ): Promise<{ credential: NetbirdCredential; result: T }> {
+    try {
+      return { credential, result: await read(credential) };
+    } catch (err) {
+      const service = await serviceFallback(credential, err);
+      if (!service) throw err;
+      return { credential: service, result: await read(service) };
     }
   }
 
@@ -417,6 +466,12 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
     let credential = await resolveCredential(ctx, actor());
     if (!credential) {
       const status = await authStatus(ctx, actor());
+      if (status.ssoSignedIn) {
+        // The session is still there, the identity provider did not answer.
+        return res
+          .status(502)
+          .json({ ...base, configured: true, source: "sso", error: "api" });
+      }
       return res.json({
         ...base,
         error: status.mode === "service" ? undefined : "signin",
@@ -431,17 +486,8 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
       } catch (err) {
         // In "user-or-service" a rejected own token or session falls back to
         // the service token, and the panel says so, instead of staying empty.
-        const rejected =
-          err instanceof NetbirdApiError &&
-          (err.status === 401 || err.status === 403) &&
-          credential.source !== "service";
-        const service = rejected
-          ? await resolveCredential(ctx, actor(), true)
-          : null;
+        const service = await serviceFallback(credential, err);
         if (!service) throw err;
-        ctx.log.warn(
-          `NetBird rejected the ${credential.source} sign-in (${(err as NetbirdApiError).status}), using the service token`,
-        );
         fallbackFrom = credential.source;
         credential = service;
         loaded = await loadPeersAndPolicies(ctx, credential);
@@ -542,15 +588,19 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
   router.get("/peers/:peerId", view, async (req: Request, res: Response) => {
     const peerId = req.params.peerId;
     if (!isPeerId(peerId)) return res.status(400).json({ error: "peer-id" });
-    const credential = await resolveCredential(ctx, actor());
-    if (!credential) return res.status(412).json({ error: "signin" });
+    const own = await resolveCredential(ctx, actor());
+    if (!own) return res.status(412).json({ error: "signin" });
 
     try {
-      const [{ peers, policies, policiesReadable, postureChecks }, peer] =
-        await Promise.all([
-          loadPeersAndPolicies(ctx, credential),
-          netbirdGet<NetbirdPeer>(ctx, credential, `/peers/${peerId}`),
-        ]);
+      const { credential, result } = await withFallback(own, (c) =>
+        loadPeersAndPolicies(ctx, c),
+      );
+      const { peers, policies, policiesReadable, postureChecks } = result;
+      const peer = await netbirdGet<NetbirdPeer>(
+        ctx,
+        credential,
+        `/peers/${peerId}`,
+      );
       let accessible: number | null =
         typeof peer.accessible_peers_count === "number"
           ? peer.accessible_peers_count
@@ -724,7 +774,10 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
 
       let peers: NetbirdPeer[];
       try {
-        peers = await netbirdGet<NetbirdPeer[]>(ctx, credential, "/peers");
+        const read = await withFallback(credential, (c) =>
+          netbirdGet<NetbirdPeer[]>(ctx, c, "/peers"),
+        );
+        peers = read.result;
       } catch (err) {
         return sendError(res, err, ctx);
       }
@@ -790,18 +843,19 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
 
   /** The findings for the acting user's own hosts, from fresh NetBird data. */
   async function findStaleHosts(
-    credential: NonNullable<Awaited<ReturnType<typeof resolveCredential>>>,
+    own: NetbirdCredential,
   ): Promise<ReconcileResponse> {
-    const [peers, identity, owned] = await Promise.all([
-      netbirdGet<NetbirdPeer[]>(ctx, credential, "/peers"),
+    const { credential, result: peers } = await withFallback(own, (c) =>
+      netbirdGet<NetbirdPeer[]>(ctx, c, "/peers"),
+    );
+    const [identity, owned] = await Promise.all([
       whoAmI(ctx, credential),
       ctx.hosts.listOwned(),
     ]);
     // Only a credential that sees every peer may call a peer "gone". A
-    // NetBird user with the role "user" sees just their own peers, and an
-    // unknown role (old server) is treated the same way.
-    const complete =
-      identity !== null && identity.role !== "" && identity.role !== "user";
+    // NetBird user with the role "user" or "billing_admin" sees just their
+    // own peers, and an unknown role is treated the same way.
+    const complete = identity !== null && FULL_VIEW_ROLES.has(identity.role);
     const rawDays = await ctx.settings.get<number>("staleDays");
     const staleDays =
       typeof rawDays === "number" && Number.isInteger(rawDays) && rawDays >= 0

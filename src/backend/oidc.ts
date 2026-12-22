@@ -218,6 +218,26 @@ export function buildAuthorizeUrl(
   return url.toString();
 }
 
+/** The token endpoint refused the request; `code` is its OAuth error. */
+export class TokenEndpointError extends Error {
+  constructor(
+    status: number,
+    readonly code: string | null,
+  ) {
+    super(`Token endpoint answered ${status}${code ? ` (${code})` : ""}`);
+  }
+
+  /** The refresh token no longer works; the user has to sign in again. */
+  get sessionEnded(): boolean {
+    return [
+      "invalid_grant",
+      "interaction_required",
+      "login_required",
+      "consent_required",
+    ].includes(this.code ?? "");
+  }
+}
+
 async function tokenRequest(
   ctx: PluginContext,
   endpoints: OidcEndpoints,
@@ -245,14 +265,14 @@ async function tokenRequest(
   });
   if (!response.ok) {
     // The IdP's error text can name the client; it is logged, not returned.
-    let detail = "";
+    let code: string | null = null;
     try {
       const err = (await response.json()) as { error?: string };
-      detail = err.error ? ` (${err.error})` : "";
+      code = err.error || null;
     } catch {
       // not JSON
     }
-    throw new Error(`Token endpoint answered ${response.status}${detail}`);
+    throw new TokenEndpointError(response.status, code);
   }
   return (await response.json()) as TokenSet;
 }

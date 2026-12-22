@@ -88,6 +88,7 @@ Open **NetBird** in the sidebar. With an own sign-in mode, click **Sign in with 
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **SSH 22 allowed**            | At least one enabled policy lets the Termix peer open TCP 22 to this peer. Hover to see which policies.  |
 | **No policy allows SSH 22**   | No enabled policy fits. Add a policy from a group of the Termix peer to a group of this peer for TCP 22. |
+| **Blocked by a drop rule**    | A policy allows the port, but a drop rule wins, as in NetBird.                                           |
 | **Not checked**               | No Termix peer is set, it was not found, or your NetBird account may not read policies.                  |
 | **This is the Termix server** | The peer Termix runs on.                                                                                 |
 | **Host exists**               | The peer's NetBird IP and SSH port are already one of your hosts.                                        |

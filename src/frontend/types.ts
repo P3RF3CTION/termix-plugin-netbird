@@ -7,7 +7,7 @@ export type PostureState = "pass" | "fail" | "unknown";
 
 export interface PostureFinding {
   check: string;
-  kind: "version" | "os" | "geo" | "network" | "process" | "missing";
+  kind: "version" | "os" | "geo" | "network" | "process" | "other" | "missing";
   state: PostureState;
   required: string;
   actual: string;
@@ -35,6 +35,8 @@ export interface PeerView {
     postureChecks: boolean;
     /** Older backends leave it out. */
     posture?: PostureSummary;
+    /** A policy allows the port, but a drop rule wins. */
+    dropped?: boolean;
   };
   imported: boolean;
   sshEnabled: boolean;
@@ -114,6 +116,8 @@ export interface PeerDetail {
       state: ReachabilityState;
       allowedBy: RuleMatch[];
       postureBlocked?: boolean;
+      droppedBy?: RuleMatch[];
+      dropped?: boolean;
     }>;
     otherPorts: RuleMatch[];
     disabled: RuleMatch[];

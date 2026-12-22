@@ -8,7 +8,9 @@ import {
 } from "@termix-ssh/plugin-sdk/testing";
 import type { PluginManifest } from "@termix-ssh/plugin-sdk/manifest";
 import manifestJson from "../../manifest.json";
+import { clearCachedToken } from "../../src/backend/auth.js";
 import { activate } from "../../src/backend/index.js";
+import { REFRESH_SECRET } from "../../src/backend/oidc.js";
 
 const manifest = manifestJson as unknown as PluginManifest;
 const ISSUER = "https://idp.example.com/oauth2";
@@ -43,6 +45,7 @@ let mock: MockPluginContext;
 let server: http.Server;
 let port: number;
 let lastNonce = "";
+let refreshAnswer = () => json({ error: "invalid_grant" }, 400);
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -95,7 +98,7 @@ async function start(permissions: string[], hosts: unknown[] = []) {
             }),
           });
         }
-        return json({ error: "invalid_grant" }, 400);
+        return refreshAnswer();
       }
       if (url.endsWith("/api/peers")) return json(peers);
       if (url.endsWith("/api/policies")) return json([]);
@@ -199,6 +202,25 @@ describe("single sign-on", () => {
     await call("POST", "/auth/logout");
     const after = await call("GET", "/auth/status");
     expect(after.body.ssoSignedIn).toBe(false);
+  });
+
+  it("does not ask to sign in again while the identity provider is down", async () => {
+    await start(["netbird.peers.view"]);
+    await configureSso();
+    mock.setActor("user-1");
+    await mock.ctx.secrets.set(REFRESH_SECRET, "rt-1");
+    clearCachedToken("user-1");
+    const invalidGrant = refreshAnswer;
+    refreshAnswer = () => json({}, 503);
+    try {
+      const res = await call("GET", "/peers");
+      expect(res.status).toBe(502);
+      expect(res.body.error).toBe("api");
+      const status = await call("GET", "/auth/status");
+      expect(status.body.ssoSignedIn).toBe(true);
+    } finally {
+      refreshAnswer = invalidGrant;
+    }
   });
 
   it("refuses an unknown state", async () => {
