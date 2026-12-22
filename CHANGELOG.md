@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.4
+
+Bug fix release after a code audit. Requirements are unchanged: Termix 26.11.2 or newer (plugin API 2).
+
+### Fixed
+
+- Sign-in: an identity provider that is briefly down no longer signs users out, parallel requests share one token renewal, and invalid SSO settings no longer make the peer list fail
+- Service token fallback (`user-or-service`): works for peer details, import and the host check too, not only for the list
+- Host check: a sign-in with the role `billing_admin`, or a role the plugin does not know, no longer reports hidden peers as gone, and parentheses in the host notes are no longer read as the peer id
+- Reachability: drop rules win over rules that allow the port, rules with a single peer as source and `netbird-ssh` rules count, and bidirectional rules are checked both ways
+- Posture checks: check types the plugin does not know are shown as "not decidable" instead of passed, and FreeBSD, OPNsense and pfSense pass OS checks, as in NetBird
+- Panel: the sign-in bar follows an expired session, a cancelled sign-in can be started again at once, and an import of more than 200 peers works
+- The German translation is loaded
+
+### Changed
+
+- Dependency updates: lucide-react 1.91.0 (icons in the panel), and updates for development and build
+
 ## 2.0.3
 
 Maintenance release with no change in behaviour. Requirements are unchanged: Termix 26.11.2 or newer (plugin API 2).
