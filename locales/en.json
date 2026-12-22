@@ -56,7 +56,9 @@
     "posturePass": "The posture checks of the allowing policy pass.",
     "postureUnknown": "Posture checks apply that NetBird's API cannot answer (network range, processes, or the checks are not readable); they can still block the connection.",
     "postureBlocked": "SSH {{port}} blocked by posture checks",
-    "postureBlockedHint": "A policy allows the port ({{policies}}), but its posture checks fail, so NetBird leaves the peer out."
+    "postureBlockedHint": "A policy allows the port ({{policies}}), but its posture checks fail, so NetBird leaves the peer out.",
+    "dropped": "SSH {{port}} blocked by a drop rule",
+    "droppedHint": "A policy allows the port, but a drop rule wins ({{policies}})."
   },
   "permissions": {
     "peers": {
@@ -209,7 +211,9 @@
     "reverse": "via bidirectional rule",
     "posture": "posture checks apply",
     "noTermixPeer": "Set the Termix peer in the settings to see which policy reaches this peer.",
-    "portPostureBlocked": "Port {{port}}: allowed by a rule, but blocked by its posture checks"
+    "portPostureBlocked": "Port {{port}}: allowed by a rule, but blocked by its posture checks",
+    "portDropped": "Port {{port}}: allowed by a rule, but blocked by a drop rule",
+    "dropRules": "Drop rules for this port"
   },
   "posture": {
     "state": {
@@ -228,7 +232,8 @@
       "geo": "location {{actual}}, rule: {{required}}",
       "network": "network range ({{required}}) is not visible in the API",
       "process": "process check ({{required}} processes) is not visible in the API",
-      "missing": "the posture check cannot be read (NetBird role) or no longer exists"
+      "missing": "the posture check cannot be read (NetBird role) or no longer exists",
+      "other": "check {{required}} is not visible in the API"
     },
     "notReported": "not reported"
   },

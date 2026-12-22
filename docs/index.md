@@ -99,7 +99,7 @@ The list icon next to refresh (with **Check and clean up NetBird hosts**) opens 
 
 Tick the hosts and click **Apply**; Termix asks before anything changes. The server works out the findings again and only carries out actions it found itself, and every change goes to the audit log (`netbird_host_ip_updated`, `netbird_host_removed`). Removed hosts cannot be restored.
 
-A NetBird account with the role `user` sees only its own peers. With such a sign-in (or when NetBird does not say the role) a host whose peer is not listed may only be hidden, so it is shown but never offered for removal.
+A NetBird account with the role `user` or `billing_admin` sees only its own peers. With such a sign-in (or when NetBird does not say the role, or the plugin does not know it) a host whose peer is not listed may only be hidden, so it is shown but never offered for removal.
 
 ### Filter the list
 
@@ -113,18 +113,18 @@ Under **Access from the Termix peer** it lists, per checked port, the rules that
 
 ### How the check decides
 
-The check reads the policies, it does not open a connection. A rule counts when it is enabled, accepts traffic, uses TCP or all protocols, covers the port (single ports, ranges or no port limit) and either goes from a group of the Termix peer to a group of the target (or to the peer itself as a destination resource) or is bidirectional the other way round. An offline peer or a host firewall can still block a connection the policies allow.
+The check reads the policies, it does not open a connection. A rule counts when it is enabled, accepts traffic, uses TCP, NetBird SSH (port 22 unless it names ports) or all protocols, covers the port (single ports, ranges or no port limit) and either goes from the Termix peer to the target, each through a group or named as a single peer, or is bidirectional the other way round. A drop rule for the port wins over every rule that allows it, as in NetBird. An offline peer or a host firewall can still block a connection the policies allow.
 
 ### Posture checks
 
 NetBird applies a policy's posture checks to the peers on the source side of its rules: a peer that fails them is left out. The check evaluates them for the Termix peer, or for the target peer when only a bidirectional rule connects them the other way round:
 
-| Check                    | Evaluated with                                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| NetBird client version   | the peer's client version                                                                                                      |
-| OS version               | macOS, iOS, Android: the OS version; Linux and Windows: the kernel version. An OS the check does not list fails, as in NetBird |
-| Location                 | the peer's country and city (allow or deny list)                                                                               |
-| Network range, processes | not visible in the API: shown as "not decidable"                                                                               |
+| Check                                                     | Evaluated with                                                                                                                                              |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| NetBird client version                                    | the peer's client version                                                                                                                                   |
+| OS version                                                | macOS, iOS, Android: the OS version; Linux and Windows: the kernel version. An OS the check does not list fails, as in NetBird; FreeBSD systems always pass |
+| Location                                                  | the peer's country and city (allow or deny list)                                                                                                            |
+| Network range, processes, checks the plugin does not know | not visible in the API: shown as "not decidable"                                                                                                            |
 
 When every allowing policy fails its posture checks, the peer shows **blocked by posture checks**; when a policy allows the port only through checks that cannot be decided, the badge is amber. The posture checks are read only when a policy uses them; an account that may read policies but not posture checks gets "not decidable".
 

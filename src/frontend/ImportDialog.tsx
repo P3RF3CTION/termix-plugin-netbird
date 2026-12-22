@@ -33,6 +33,8 @@ interface Props {
 }
 
 const NO_CREDENTIAL = "none";
+/** The most peers POST /hosts/import takes in one request. */
+const BATCH = 200;
 
 export function ImportDialog({
   api,
@@ -64,16 +66,23 @@ export function ImportDialog({
   const submit = async () => {
     setBusy(true);
     try {
-      const response = await api.post<ImportResult>("/hosts/import", {
-        peerIds,
-        folder: folder.trim(),
-        username: username.trim(),
-        port: Number.parseInt(port, 10),
-        credentialId:
-          credential === NO_CREDENTIAL ? null : Number.parseInt(credential, 10),
-        tagGroups,
-      });
-      const r = response.data;
+      const r: ImportResult = { created: [], skipped: [], failed: [] };
+      for (let i = 0; i < peerIds.length; i += BATCH) {
+        const { data } = await api.post<ImportResult>("/hosts/import", {
+          peerIds: peerIds.slice(i, i + BATCH),
+          folder: folder.trim(),
+          username: username.trim(),
+          port: Number.parseInt(port, 10),
+          credentialId:
+            credential === NO_CREDENTIAL
+              ? null
+              : Number.parseInt(credential, 10),
+          tagGroups,
+        });
+        r.created.push(...data.created);
+        r.skipped.push(...data.skipped);
+        r.failed.push(...data.failed);
+      }
       toast.success(
         t("import.result", {
           created: r.created.length,

@@ -56,7 +56,9 @@
     "posturePass": "Die Posture Checks der erlaubenden Richtlinie sind erfüllt.",
     "postureUnknown": "Es gelten Posture Checks, die die NetBird-API nicht beantworten kann (Netzbereich, Prozesse oder die Checks sind nicht lesbar); sie können die Verbindung trotzdem blockieren.",
     "postureBlocked": "SSH {{port}} durch Posture Checks blockiert",
-    "postureBlockedHint": "Eine Richtlinie erlaubt den Port ({{policies}}), ihre Posture Checks schlagen aber fehl, daher nimmt NetBird den Peer aus."
+    "postureBlockedHint": "Eine Richtlinie erlaubt den Port ({{policies}}), ihre Posture Checks schlagen aber fehl, daher nimmt NetBird den Peer aus.",
+    "dropped": "SSH {{port}} durch eine Drop-Regel blockiert",
+    "droppedHint": "Eine Richtlinie erlaubt den Port, aber eine Drop-Regel hat Vorrang ({{policies}})."
   },
   "permissions": {
     "peers": {
@@ -209,7 +211,9 @@
     "reverse": "über bidirektionale Regel",
     "posture": "Posture Checks gelten",
     "noTermixPeer": "Lege in den Einstellungen den Termix-Peer fest, um zu sehen, welche Richtlinie diesen Peer erreicht.",
-    "portPostureBlocked": "Port {{port}}: von einer Regel erlaubt, aber durch deren Posture Checks blockiert"
+    "portPostureBlocked": "Port {{port}}: von einer Regel erlaubt, aber durch deren Posture Checks blockiert",
+    "portDropped": "Port {{port}}: von einer Regel erlaubt, aber durch eine Drop-Regel blockiert",
+    "dropRules": "Drop-Regeln für diesen Port"
   },
   "posture": {
     "state": {
@@ -228,7 +232,8 @@
       "geo": "Standort {{actual}}, Regel: {{required}}",
       "network": "Netzbereich ({{required}}) ist in der API nicht sichtbar",
       "process": "Prozessprüfung ({{required}} Prozesse) ist in der API nicht sichtbar",
-      "missing": "der Posture Check ist nicht lesbar (NetBird-Rolle) oder existiert nicht mehr"
+      "missing": "der Posture Check ist nicht lesbar (NetBird-Rolle) oder existiert nicht mehr",
+      "other": "Prüfung {{required}} ist in der API nicht sichtbar"
     },
     "notReported": "nicht gemeldet"
   },

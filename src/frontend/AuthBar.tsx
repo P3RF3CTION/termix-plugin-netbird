@@ -12,6 +12,8 @@ interface Props {
   api: PluginApiClient;
   /** Called after a sign-in or sign-out so the panel reloads its peers. */
   onChange: () => void;
+  /** The panel's last answer: reading peers can end an expired session. */
+  refresh?: unknown;
 }
 
 /** How often and how long the panel looks for a finished sign-in. */
@@ -28,7 +30,7 @@ const POLL_LIMIT_MS = 10 * 60_000;
  * the callback has stored the session (or ten minutes have passed). A user
  * who already has a session at the IdP sees the tab finish right away.
  */
-export function AuthBar({ api, onChange }: Props) {
+export function AuthBar({ api, onChange, refresh }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -53,7 +55,7 @@ export function AuthBar({ api, onChange }: Props) {
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refresh]);
 
   useEffect(() => stopPolling, [stopPolling]);
 
@@ -71,6 +73,8 @@ export function AuthBar({ api, onChange }: Props) {
     // In a frame this returns null and the shell opens the tab.
     window.open(url, "_blank", "noopener,noreferrer");
     toast.info(t("auth.continueInTab"));
+    // Free again at once: a sign-in cancelled in the tab can be started anew.
+    setBusy(false);
 
     stopPolling();
     const started = Date.now();
@@ -78,11 +82,9 @@ export function AuthBar({ api, onChange }: Props) {
       void load().then((next) => {
         if (next?.ssoSignedIn) {
           stopPolling();
-          setBusy(false);
           onChange();
         } else if (Date.now() - started > POLL_LIMIT_MS) {
           stopPolling();
-          setBusy(false);
         }
       });
     }, POLL_MS);

@@ -39,13 +39,15 @@ export interface NetbirdPostureCheck {
       action?: string;
     } | null;
     process_check?: { processes?: unknown[] | null } | null;
+    /** Checks of newer NetBird versions, e.g. certificate_check. */
+    [other: string]: unknown;
   } | null;
 }
 
 export type PostureState = "pass" | "fail" | "unknown";
 
 export type PostureKind =
-  "version" | "os" | "geo" | "network" | "process" | "missing";
+  "version" | "os" | "geo" | "network" | "process" | "other" | "missing";
 
 export interface PostureFinding {
   /** Name of the posture check in NetBird. */
@@ -115,6 +117,19 @@ export function osOf(
   return null;
 }
 
+/** NetBird's OS check has no rule for the BSDs (OPNsense, pfSense) and passes. */
+function isBsd(os: string | undefined): boolean {
+  return /bsd|opnsense|pfsense/i.test(os ?? "");
+}
+
+const KNOWN_CHECKS = new Set([
+  "nb_version_check",
+  "os_version_check",
+  "geo_location_check",
+  "peer_network_range_check",
+  "process_check",
+]);
+
 /** An empty or "0" minimum allows every version. */
 function noMinimum(min: string | undefined): boolean {
   const v = (min ?? "").trim();
@@ -162,7 +177,15 @@ function evaluateOne(
 
   if (c.os_version_check) {
     const os = osOf(peer);
-    if (!os) {
+    if (isBsd(peer.os)) {
+      findings.push({
+        check: name,
+        kind: "os",
+        state: "pass",
+        required: "",
+        actual: peer.os ?? "",
+      });
+    } else if (!os) {
       findings.push({
         check: name,
         kind: "os",
@@ -253,6 +276,17 @@ function evaluateOne(
       kind: "process",
       state: "unknown",
       required: String((c.process_check.processes ?? []).length),
+      actual: "",
+    });
+  }
+
+  for (const [key, value] of Object.entries(c)) {
+    if (value == null || KNOWN_CHECKS.has(key)) continue;
+    findings.push({
+      check: name,
+      kind: "other",
+      state: "unknown",
+      required: key,
       actual: "",
     });
   }

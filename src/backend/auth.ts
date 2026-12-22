@@ -24,6 +24,8 @@ import {
   refresh,
   REFRESH_SECRET,
   jwtPayload,
+  TokenEndpointError,
+  type OidcConfig,
 } from "./oidc.js";
 
 export type AuthMode = "service" | "user" | "user-or-service";
@@ -57,6 +59,12 @@ interface CachedToken {
 
 const accessTokens = new Map<string, CachedToken>();
 const SKEW_MS = 60_000;
+
+/**
+ * Renewals in flight. Requests that arrive together share one: a refresh
+ * token can be single use, and a second try with it would end the session.
+ */
+const renewals = new Map<string, Promise<string | null>>();
 
 export function clearCachedToken(userId: string): void {
   accessTokens.delete(userId);
@@ -138,8 +146,9 @@ export async function forgetSso(
 
 /**
  * A valid bearer token from the user's SSO session, refreshed when needed.
- * Null when the user has not signed in or the session cannot be renewed (the
- * stored refresh token is then dropped, so the panel asks to sign in again).
+ * Null when the user has not signed in or the session cannot be renewed. The
+ * stored refresh token is dropped only when the IdP says it is no longer
+ * valid; an IdP that is down or misconfigured does not end the session.
  */
 export async function ssoToken(
   ctx: PluginContext,
@@ -149,7 +158,26 @@ export async function ssoToken(
   const cached = accessTokens.get(userId);
   if (cached && cached.expires - SKEW_MS > Date.now()) return cached.token;
 
-  const config = await readOidcConfig(ctx);
+  const running = renewals.get(userId);
+  if (running) return running;
+  const renewal = renewSession(ctx, userId).finally(() =>
+    renewals.delete(userId),
+  );
+  renewals.set(userId, renewal);
+  return renewal;
+}
+
+async function renewSession(
+  ctx: PluginContext,
+  userId: string,
+): Promise<string | null> {
+  let config: OidcConfig | null;
+  try {
+    config = await readOidcConfig(ctx);
+  } catch (err) {
+    ctx.log.warn(`SSO settings are not valid: ${(err as Error).message}`);
+    return null;
+  }
   if (!config) return null;
   const refreshToken = await ctx.secrets.get(REFRESH_SECRET);
   if (!refreshToken) return null;
@@ -158,7 +186,11 @@ export async function ssoToken(
     const endpoints = await discover(ctx, config.issuer);
     const tokens = await refresh(ctx, endpoints, config, refreshToken);
     const token = config.useIdToken ? tokens.id_token : tokens.access_token;
-    if (!token) throw new Error("token endpoint returned no token");
+    if (!token) {
+      ctx.log.warn("SSO session could not be renewed: no token returned");
+      await forgetSso(ctx, userId);
+      return null;
+    }
     if (tokens.refresh_token && tokens.refresh_token !== refreshToken) {
       await ctx.secrets.set(REFRESH_SECRET, tokens.refresh_token);
     }
@@ -166,7 +198,9 @@ export async function ssoToken(
     return token;
   } catch (err) {
     ctx.log.warn(`SSO session could not be renewed: ${(err as Error).message}`);
-    await forgetSso(ctx, userId);
+    if (err instanceof TokenEndpointError && err.sessionEnded) {
+      await forgetSso(ctx, userId);
+    }
     return null;
   }
 }

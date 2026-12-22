@@ -64,6 +64,26 @@ describe("reconcile (pure)", () => {
     expect(isNetbirdIp("192.168.1.10")).toBe(false);
   });
 
+  it("finds the peer when the name or an added note has parentheses", () => {
+    const isPeer = (id: string) => id === "p-web";
+    expect(peerIdFromNotes("NetBird peer web (old) (p-web)")).toBe("p-web");
+    expect(
+      peerIdFromNotes("NetBird peer web-1 (p-web), rack (B12)", isPeer),
+    ).toBe("p-web");
+    // The peer is there and online, so there is nothing to clean up.
+    expect(
+      reconcile(
+        [
+          host(1, "100.64.0.31", {
+            notes: "NetBird peer web-1 (p-web), rack (B12)",
+          }),
+        ],
+        peers,
+        { staleDays: 30, complete: true, now: NOW },
+      ),
+    ).toEqual([]);
+  });
+
   const hosts = [
     // Imported, peer moved from .30 to .31.
     host(1, "100.64.0.30", { notes: "NetBird peer web-1 (p-web)" }),
@@ -306,19 +326,22 @@ describe("/hosts/reconcile", () => {
     expect(moved).toBeGreaterThan(0);
   });
 
-  it("never removes a missing peer's host for a sign-in with the role user", async () => {
-    await start(["netbird.peers.reconcile"], "user");
-    const list = await call("GET", "/hosts/reconcile");
-    expect(list.body.complete).toBe(false);
-    const gone = await hostIdByIp("100.64.0.40");
-    const res = await call("POST", "/hosts/reconcile", {
-      actions: [{ hostId: gone, action: "delete" }],
-    });
-    expect(res.body.skipped).toEqual([{ hostId: gone, reason: "stale" }]);
-    expect((await mock.ctx.hosts.listOwned()).some((h) => h.id === gone)).toBe(
-      true,
-    );
-  });
+  it.each(["user", "billing_admin", "some_new_role"])(
+    "never removes a missing peer's host for a sign-in with the role %s",
+    async (role) => {
+      await start(["netbird.peers.reconcile"], role);
+      const list = await call("GET", "/hosts/reconcile");
+      expect(list.body.complete).toBe(false);
+      const gone = await hostIdByIp("100.64.0.40");
+      const res = await call("POST", "/hosts/reconcile", {
+        actions: [{ hostId: gone, action: "delete" }],
+      });
+      expect(res.body.skipped).toEqual([{ hostId: gone, reason: "stale" }]);
+      expect(
+        (await mock.ctx.hosts.listOwned()).some((h) => h.id === gone),
+      ).toBe(true);
+    },
+  );
 
   it("treats a sign-in without a NetBird role as incomplete", async () => {
     await start(["netbird.peers.reconcile"], "");
