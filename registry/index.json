@@ -1,7 +1,7 @@
 {
   "registry": "p3rf3ction",
   "name": "P3RF3CTION plugins",
-  "updatedAt": "2026-12-22T11:10:39.962Z",
+  "updatedAt": "2026-12-26T23:18:24.943Z",
   "publicKey": "EGRXgkn9EHcWECiivVxHp06XvkSQCFUj8VOxUUwC0lo=",
   "plugins": [
     {
@@ -24,6 +24,26 @@
         "Works with NetBird Cloud and self-hosted management servers"
       ],
       "versions": [
+        {
+          "version": "2.0.5",
+          "api": "^2.0.0",
+          "url": "https://github.com/P3RF3CTION/termix-plugin-netbird/releases/download/v2.0.5/netbird-2.0.5.tmxplug",
+          "sha256": "f195a1df3d11ac1cce433adc2cc904915396a9d42a07e9764c16f2b847977e2a",
+          "signature": "k/Ej6JxtB+y2+fQ8ifQI746RMseYIz9LgRSl5iU4K9D3XXBLaVyqHBEWnePGNhbA1Kqbdy/bwTsRTtNAx32jCg==",
+          "size": 117375,
+          "capabilities": [
+            "network:outbound",
+            "network:serve",
+            "ui:surface",
+            "hosts:read",
+            "hosts:write",
+            "kv:own",
+            "secrets:own",
+            "credentials:use"
+          ],
+          "releaseNotesUrl": "https://github.com/P3RF3CTION/termix-plugin-netbird/releases/tag/v2.0.5",
+          "publishedAt": "2026-12-26T23:17:38Z"
+        },
         {
           "version": "2.0.4",
           "api": "^2.0.0",
