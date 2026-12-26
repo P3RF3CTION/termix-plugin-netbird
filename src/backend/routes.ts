@@ -2,9 +2,9 @@ import type { Request, Response, Router } from "express";
 import type { PluginContext } from "@termix-ssh/plugin-sdk/backend";
 import {
   authStatus,
-  cacheToken,
   forgetSso,
   resolveCredential,
+  startSession,
   type AuthStatus,
   type CredentialSource,
   type NetbirdCredential,
@@ -394,7 +394,7 @@ export function registerRoutes(router: Router, ctx: PluginContext): void {
         created: Date.now(),
       };
       await ctx.kv.set(`${DONE_PREFIX}${login.userId}`, finished);
-      cacheToken(login.userId, token, tokens.expires_in);
+      startSession(login.userId, token, tokens.expires_in);
       return res.send(
         callbackPage(
           "Signed in. You can close this tab and go back to Termix.",

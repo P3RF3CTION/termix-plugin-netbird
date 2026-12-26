@@ -101,7 +101,8 @@ aren't obvious from the code, and anything that has bitten you before.
     check) falls back to the service token when NetBird rejects the own sign-in for that list. A 403
     or 404 for a single peer never falls back: the user may not see that peer.
   - Token renewals of one user share one request (IdPs rotate refresh tokens), and only an OAuth
-    error that ends the session drops the refresh token, not an IdP that is down.
+    error that ends the session drops the refresh token, not an IdP that is down. A sign-in or
+    sign-out during a renewal wins: `sessionVersions` makes the renewal drop its late result.
   - No `hosts:status-provide`: that capability makes the plugin the single source of every host's
     status dot and would push out the Host Status plugin. Peer state is shown in the panel instead.
   - No database: everything is read live from NetBird; kv holds only sign-in state.

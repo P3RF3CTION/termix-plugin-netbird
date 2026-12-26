@@ -9,8 +9,10 @@ import manifestJson from "../../manifest.json";
 import {
   authStatus,
   clearCachedToken,
+  forgetSso,
   resolveCredential,
   ssoToken,
+  startSession,
 } from "../../src/backend/auth.js";
 import { REFRESH_SECRET } from "../../src/backend/oidc.js";
 
@@ -93,6 +95,49 @@ describe("SSO session renewal", () => {
     ]);
     expect(tokens).toEqual(["at-1", "at-1", "at-1"]);
     expect(await mock.ctx.secrets.get(REFRESH_SECRET)).toBe("rt-2");
+  });
+
+  it("stays signed out when a renewal was running at sign-out", async () => {
+    let finish = (_: Response) => {};
+    let asked = () => {};
+    const request = new Promise<void>((resolve) => (asked = resolve));
+    answer = () => {
+      asked();
+      return new Promise((resolve) => (finish = resolve));
+    };
+    const running = ssoToken(mock.ctx, USER);
+    await request;
+    await forgetSso(mock.ctx, USER);
+    finish(
+      json({
+        access_token: "at-old",
+        refresh_token: "rt-old",
+        expires_in: 600,
+      }),
+    );
+
+    expect(await running).toBeNull();
+    expect(await mock.ctx.secrets.get(REFRESH_SECRET)).toBeNull();
+    expect(await ssoToken(mock.ctx, USER)).toBeNull();
+  });
+
+  it("keeps a new sign-in when the old session's renewal fails late", async () => {
+    let finish = (_: Response) => {};
+    let asked = () => {};
+    const request = new Promise<void>((resolve) => (asked = resolve));
+    answer = () => {
+      asked();
+      return new Promise((resolve) => (finish = resolve));
+    };
+    const running = ssoToken(mock.ctx, USER);
+    await request;
+    startSession(USER, "at-new", 600);
+    await mock.ctx.secrets.set(REFRESH_SECRET, "rt-new");
+    finish(json({ error: "invalid_grant" }, 400));
+
+    expect(await running).toBeNull();
+    expect(await ssoToken(mock.ctx, USER)).toBe("at-new");
+    expect(await mock.ctx.secrets.get(REFRESH_SECRET)).toBe("rt-new");
   });
 
   it("falls back instead of throwing when the issuer setting is not valid", async () => {
