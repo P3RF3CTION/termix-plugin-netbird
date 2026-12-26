@@ -1,13 +1,5 @@
 # Changelog
 
-## 2.0.5
-
-Bug fix release after a code audit. Requirements are unchanged: Termix 26.11.2 or newer (plugin API 2).
-
-### Fixed
-
-- Single sign-on: signing out while Termix renews the NetBird token in the background no longer brings the session back, and a late answer for an old session no longer replaces or ends a new sign-in
-
 ## 2.0.4
 
 Bug fix release after a code audit. Requirements are unchanged: Termix 26.11.2 or newer (plugin API 2).
