@@ -66,11 +66,36 @@ const SKEW_MS = 60_000;
  */
 const renewals = new Map<string, Promise<string | null>>();
 
+/**
+ * Counts sign-ins and sign-outs per user. A renewal that was started before
+ * one of them must not write its result: it would bring back a session the
+ * user ended, or replace the new one.
+ */
+const sessionVersions = new Map<string, number>();
+
+function sessionVersion(userId: string): number {
+  return sessionVersions.get(userId) ?? 0;
+}
+
+function sessionChanged(userId: string): void {
+  sessionVersions.set(userId, sessionVersion(userId) + 1);
+}
+
+/** Uses the access token of a sign-in that just finished. */
+export function startSession(
+  userId: string,
+  token: string,
+  expiresIn?: number,
+): void {
+  sessionChanged(userId);
+  cacheToken(userId, token, expiresIn);
+}
+
 export function clearCachedToken(userId: string): void {
   accessTokens.delete(userId);
 }
 
-export function cacheToken(userId: string, token: string, expiresIn?: number) {
+function cacheToken(userId: string, token: string, expiresIn?: number) {
   const fromJwt = Number(jwtPayload(token)?.exp) * 1000;
   const expires = Number.isFinite(fromJwt)
     ? fromJwt
@@ -138,6 +163,7 @@ export async function forgetSso(
   ctx: PluginContext,
   userId: string,
 ): Promise<void> {
+  sessionChanged(userId);
   await ctx.kv.delete(`${DONE_PREFIX}${userId}`);
   await ctx.secrets.delete(REFRESH_SECRET);
   await ctx.secrets.delete(IDENTITY_SECRET);
@@ -179,12 +205,14 @@ async function renewSession(
     return null;
   }
   if (!config) return null;
+  const version = sessionVersion(userId);
   const refreshToken = await ctx.secrets.get(REFRESH_SECRET);
   if (!refreshToken) return null;
 
   try {
     const endpoints = await discover(ctx, config.issuer);
     const tokens = await refresh(ctx, endpoints, config, refreshToken);
+    if (sessionVersion(userId) !== version) return null;
     const token = config.useIdToken ? tokens.id_token : tokens.access_token;
     if (!token) {
       ctx.log.warn("SSO session could not be renewed: no token returned");
@@ -198,7 +226,11 @@ async function renewSession(
     return token;
   } catch (err) {
     ctx.log.warn(`SSO session could not be renewed: ${(err as Error).message}`);
-    if (err instanceof TokenEndpointError && err.sessionEnded) {
+    if (
+      err instanceof TokenEndpointError &&
+      err.sessionEnded &&
+      sessionVersion(userId) === version
+    ) {
       await forgetSso(ctx, userId);
     }
     return null;
