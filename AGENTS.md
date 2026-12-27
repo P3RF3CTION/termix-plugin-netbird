@@ -158,6 +158,9 @@ aren't obvious from the code, and anything that has bitten you before.
   ships and the SDK's peer range (i18next ^26, react-i18next ^17 as of SDK 2.9). i18next 27 /
   react-i18next 18 install only with an invalid tree (`npm ls` fails, later installs hit ERESOLVE).
   Lift both together once Termix and the SDK move.
+- `dependabot-automerge.yml` squash-merges Dependabot minor/patch PRs once CI is green (same workflow as
+  in PS2-Tracker, `workflow_run`, no checkout). `REQUIRED_CHECKS` names the jobs of the shared
+  `plugin-ci.yml`; if Termix-SSH renames one, merges stop until it is updated. Majors stay open.
 - Release jobs `sign`/`registry` find the release by the manifest version (`X.Y.Z` or the newest
   `X.Y.Z-beta.N`), not by "newest release"; `concurrency: release` keeps runs from overlapping.
   Leave the `release` job (the `uses:` of Termix-SSH) as the template has it: the community
