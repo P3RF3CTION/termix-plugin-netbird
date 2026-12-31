@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.6
+
+Maintenance release with no change in behaviour. Requirements are unchanged: Termix 26.11.2 or newer (plugin API 2).
+
+### Changed
+
+- Dependency updates: lucide-react 1.94.0 (icons in the panel), and updates for development and build
+
+### Security
+
+- Build tools: minimatch 11.0.31 (GHSA-p9q2-3w37-w9wr), glob 15 under the plugin SDK (GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3) and js-yaml 4.3.3 (GHSA-2xrw-5p2q-h55j). None of these packages is part of the installed plugin
+
 ## 2.0.5
 
 Bug fix release after a code audit. Requirements are unchanged: Termix 26.11.2 or newer (plugin API 2).

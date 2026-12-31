@@ -1,7 +1,7 @@
 {
   "name": "termix-plugin-netbird",
   "private": true,
-  "version": "2.0.5",
+  "version": "2.0.6",
   "type": "module",
   "scripts": {
     "build": "termix-plugin build",
@@ -60,7 +60,7 @@
   },
   "overrides": {
     "@deadendjs/swagger-jsdoc": {
-      "glob": "^14.0.2"
+      "glob": "^15.0.14"
     }
   }
 }

@@ -149,7 +149,7 @@ aren't obvious from the code, and anything that has bitten you before.
   here. It runs zizmor on our workflows (high severity fails: permissions only per job, every
   action outside `Termix-SSH/*` pinned to a commit SHA with the tag as comment) and osv-scanner on
   the lockfile (every known vulnerability with a fix fails). `overrides` in `package.json` lifts
-  `glob` under `@deadendjs/swagger-jsdoc` (SDK build tool, only uses `glob.sync`) to 14; drop it
+  `glob` under `@deadendjs/swagger-jsdoc` (SDK build tool, only uses `glob.sync`) to 15; drop it
   once the SDK ships a fixed version. CI also runs weekly on Monday, so drift in the shared
   workflow shows on main first. Dependabot (`.github/dependabot.yml`, one week cooldown) bumps the
   action SHAs and npm, but not an SDK major: that one changes the plugin API and `engine` too.
